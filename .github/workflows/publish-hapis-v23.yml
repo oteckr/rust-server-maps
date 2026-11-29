@@ -1,0 +1,35 @@
+name: Publish Hapis V23
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-hapis-v23.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download author archive and verify pinned map
+        shell: bash
+        run: |
+          curl --fail --location --retry 2 --max-time 180 'https://codefling.com/maps/hapis-island?do=download' --output hapis.zip
+          python3 - <<'PY'
+          import zipfile, hashlib, pathlib
+          with zipfile.ZipFile('hapis.zip') as z:
+              data = z.read('Hapisislandv23/HapisIslandV23.map')
+          assert len(data) == 57810619, 'Map length changed'
+          assert hashlib.sha256(data).hexdigest() == '87f609a3f5ef52df550e37701838fb06b71465f9f9a5c5d4ee45bb36f3543c5c', 'Map checksum changed'
+          pathlib.Path('HapisIslandV23.map').write_bytes(data)
+          pathlib.Path('SHA256SUMS.txt').write_text(hashlib.sha256(data).hexdigest() + '  HapisIslandV23.map\n')
+          PY
+      - name: Publish immutable map mirror for game clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view hapis-v23-20261130 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace its assets.'
+            exit 1
+          fi
+          gh release create hapis-v23-20261130 HapisIslandV23.map SHA256SUMS.txt --title 'Hapis Island V23 — 4096' --notes 'Unmodified Hapis Island V23 by Bunnyyy. Source: https://codefling.com/maps/hapis-island/ . Public game-client download mirror for the IRZHA server; author credit retained. Server dependencies are supplied separately in the author archive. SHA256 and file size verified against the downloaded original.' --target main --latest=false
